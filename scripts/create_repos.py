@@ -225,7 +225,7 @@ for repo_info in repo_info_array:
     """
     print(f"Actualizando propiedades personalizadas...")
     patch_url = f"https://api.github.com/repos/{org_name}/{final_name}/properties/values"
-    api_type_payload(
+    api_type_payload = (
         "AsyncAPI" if api_type == "asyncapi"
         else "partner" if api_type == "private"
         else api_type
