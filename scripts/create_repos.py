@@ -205,7 +205,7 @@ for repo_info in repo_info_array:
                 print(ref_response.text)
 
             continue
-
+    """
     print(f" Activando delete_branch_on merge y visibilidad...")
     patch_url = f"https://api.github.com/repos/{org_name}/{final_name}"
     patch_payload = {
@@ -222,7 +222,7 @@ for repo_info in repo_info_array:
         except Exception:
             print(patch_response.text)
         continue
-
+    """
     print(f"Actualizando propiedades personalizadas...")
     patch_url = f"https://api.github.com/repos/{org_name}/{final_name}/properties/values"
     api_type_payload(
