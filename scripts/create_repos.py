@@ -10,7 +10,8 @@ token = os.getenv("GITHUB_TOKEN")
 org_name = os.getenv("GITHUB_OWNER")
 repo_info_raw_b64 = os.getenv("REPOS_TO_CREATE","")
 repo_name_pr = os.getenv("GITHUB_REPO")
-repo_creation_origin = os.getenv("INITIATIVE_CODE","").upper()
+repo_creation_origin = os.getenv("REPO_CREATION_ORIGIN","").upper()
+initiative_code = os.getenv("INITIATIVE_CODE","").upper()
 
 # Decodifica base64
 repo_info_raw = base64.b64decode(repo_info_raw_b64).decode() if repo_info_raw_b64 else "[]"
