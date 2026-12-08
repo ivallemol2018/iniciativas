@@ -179,7 +179,7 @@ def exportar_resultado(resultados):
 def main():
     token = os.getenv('GITHUB_TOKEN')
     owner = os.getenv('GITHUB_OWNER')
-    workflow_file = (os.getenv('API_DOC_WORKFLOW_FILE') or '').strip() or 'workflows/sync-api-metadata.yaml'
+    workflow_file = (os.getenv('API_DOC_WORKFLOW_FILE') or '').strip() or 'sync-api-metadata.yaml'
     repo_doc = (os.getenv('API_DOC_REPO') or 'api-documentation-workflow').strip() or 'api-documentation-workflow'
     ref = (os.getenv('API_DOC_REF') or '').strip() or 'main'
     publicar = texto_a_bool(os.getenv('API_DOC_PUBLISH_METADATA'), defecto=True)
