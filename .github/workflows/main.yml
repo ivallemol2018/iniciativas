@@ -144,6 +144,22 @@ jobs:
        run: |
         python3 scripts/update_spec_api.py
 
+     - name: Actualizar inventario de APIs
+       if: ${{ env.REPOS_TO_CREATE != 'W10=' && env.REPOS_TO_CREATE != '' }}
+       continue-on-error: true
+       env:
+        GITHUB_TOKEN: ${{ env.ACCESS_TOKEN }}
+        GITHUB_OWNER: ${{ github.repository_owner }}
+        INVENTORY_REPO: ${{ vars.INVENTORY_REPO }}
+        INVENTORY_PATH: ${{ vars.INVENTORY_PATH }}
+        INVENTORY_BRANCH: ${{ vars.INVENTORY_BRANCH }}
+        INVENTORY_SHEET: ${{ vars.INVENTORY_SHEET }}
+        INVENTORY_DEFAULT_ESTADO: ${{ vars.INVENTORY_DEFAULT_ESTADO }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_URL: ${{ github.event.pull_request.html_url }}
+       run: |
+        python3 scripts/update_inventory.py --file "$(ls -t *.xlsx | head -n1)"
+
      - name: Generar documentación de APIs Business
        if: ${{ env.REPOS_TO_CREATE != 'W10=' && env.REPOS_TO_CREATE != '' }}
        continue-on-error: true
