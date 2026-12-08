@@ -143,3 +143,17 @@ jobs:
         SERVICE_DOMAIN_PATH_PARAM_MODE: ${{ vars.SERVICE_DOMAIN_PATH_PARAM_MODE }}
        run: |
         python3 scripts/update_spec_api.py
+
+     - name: Generar documentación de APIs Business
+       if: ${{ env.REPOS_TO_CREATE != 'W10=' && env.REPOS_TO_CREATE != '' }}
+       continue-on-error: true
+       env:
+        GITHUB_TOKEN: ${{ env.ACCESS_TOKEN }}
+        GITHUB_OWNER: ${{ github.repository_owner }}
+        REPOS_TO_CREATE: ${{ env.REPOS_TO_CREATE }}
+        API_DOC_REPO: ${{ vars.API_DOC_REPO }}
+        API_DOC_WORKFLOW_FILE: ${{ vars.API_DOC_WORKFLOW_FILE }}
+        API_DOC_REF: ${{ vars.API_DOC_REF }}
+        API_DOC_PUBLISH_METADATA: ${{ vars.API_DOC_PUBLISH_METADATA }}
+       run: |
+        python3 scripts/dispatch_api_documentation.py
