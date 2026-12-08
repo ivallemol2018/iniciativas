@@ -5,6 +5,7 @@ import sys
 import pandas as pd
 import requests
 import unicodedata
+import yaml
 
 MAX_FILE_SIZE_KB = 50
 VALID_ESTILOS = ['REST', 'Event-Drive', 'GraphQL', 'PQL']
@@ -33,11 +34,120 @@ API_FORMAT_ERROR_MSG = (
 
 CONFLUENCE_TEMPLATE_URL = "https://bcp-ti.atlassian.net/wiki/x/JAJzIg"
 
+# Columnas adicionales al final del Excel (8 en adelante). Ver
+# docs/plan_columnas_alineamiento_implementacion_excel.md.
+COLUMNAS_ADICIONALES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'excel_columns.yaml')
+
 
 def normalizar(texto):
     texto = str(texto).strip().lower()
     texto = unicodedata.normalize('NFKD', texto)
     return ''.join([c for c in texto if not unicodedata.combining(c)])
+
+
+def es_vacio(valor):
+    """None, NaN de pandas o texto en blanco. Evita que una celda vacia se lea como 'nan'."""
+    if valor is None:
+        return True
+    try:
+        if pd.isna(valor):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return str(valor).strip() == ''
+
+
+def texto_celda(valor):
+    return '' if es_vacio(valor) else str(valor).strip()
+
+
+def _leer_catalogo(path_config, columna):
+    """Catalogo de 'valores_desde': lista 'clave' del YAML indicado (relativo a la carpeta de
+    la configuracion). Sin 'clave', se usa la unica lista del archivo."""
+    path = os.path.join(os.path.dirname(path_config), columna['valores_desde'])
+    with open(path, encoding='utf-8') as archivo:
+        datos = yaml.safe_load(archivo) or {}
+    clave = columna.get('clave')
+    if clave:
+        valores = datos.get(clave) if isinstance(datos, dict) else None
+    elif isinstance(datos, list):
+        valores = datos
+    else:
+        listas = [v for v in datos.values() if isinstance(v, list)] if isinstance(datos, dict) else []
+        valores = listas[0] if len(listas) == 1 else None
+    if not isinstance(valores, list):
+        raise ValueError(f"'{path}' no tiene una lista de valores para la columna '{columna['nombre']}'.")
+    return [str(v) for v in valores]
+
+
+def cargar_columnas_adicionales(path=COLUMNAS_ADICIONALES_PATH):
+    """Configuracion de las columnas adicionales, normalizada:
+    [{'nombre', 'obligatoria_para' (set en mayusculas), 'valores' (lista), 'validar_si' (dict)}]."""
+    with open(path, encoding='utf-8') as archivo:
+        datos = yaml.safe_load(archivo) or {}
+    columnas = []
+    for columna in datos.get('columnas-adicionales') or []:
+        if not columna.get('nombre'):
+            raise ValueError(f"Columna adicional sin 'nombre' en '{path}'.")
+        valores = _leer_catalogo(path, columna) if columna.get('valores_desde') else (columna.get('valores') or [])
+        columnas.append({
+            'nombre': str(columna['nombre']).strip(),
+            'obligatoria_para': {str(t).strip().upper() for t in columna.get('obligatoria_para') or []},
+            'valores': [str(v) for v in valores],
+            'validar_si': {str(k): str(v) for k, v in (columna.get('validar_si') or {}).items()},
+        })
+    return columnas
+
+
+def cabecera_valida(columnas_actuales, columnas_esperadas):
+    """Las primeras columnas coinciden en orden con las esperadas (sin mayusculas ni tildes)."""
+    actuales = [normalizar(c) for c in columnas_actuales[:len(columnas_esperadas)]]
+    return actuales == [normalizar(c) for c in columnas_esperadas]
+
+
+def _aplica_catalogo(columna, row):
+    return all(normalizar(texto_celda(row.get(col))) == normalizar(valor)
+               for col, valor in columna['validar_si'].items())
+
+
+def validar_columnas_adicionales(df, columnas):
+    """[(fila_excel, mensaje)] para las columnas adicionales. 'df' debe tener las cabeceras ya
+    estandarizadas. Reglas:
+    - celda vacia en una fila cuyo 'Tipo' esta en 'obligatoria_para';
+    - valor fuera del catalogo (si la columna tiene catalogo y se cumple 'validar_si');
+    - valores distintos entre filas de la misma API."""
+    errores = []
+    primero_por_api = {}  # (api, columna) -> (fila, valor)
+    for idx, row in df.iterrows():
+        fila = idx + 2
+        tipo = texto_celda(row.get('Tipo')).upper()
+        api = texto_celda(row.get('API'))
+        for columna in columnas:
+            nombre = columna['nombre']
+            valor = texto_celda(row.get(nombre))
+            if not valor:
+                if tipo in columna['obligatoria_para']:
+                    errores.append((fila, f"Valor vacío en columna '{nombre}' (obligatoria para APIs {tipo})."))
+                continue
+
+            if columna['valores'] and _aplica_catalogo(columna, row):
+                permitidos = {normalizar(v) for v in columna['valores']}
+                if normalizar(valor) not in permitidos:
+                    condicion = ''.join(f" para APIs con {c} '{v}'" for c, v in columna['validar_si'].items())
+                    errores.append((fila, f"Valor inválido en columna '{nombre}': '{valor}'. "
+                                          f"Valores permitidos{condicion}: {', '.join(columna['valores'])}."))
+
+            if api:
+                clave = (api, nombre)
+                if clave not in primero_por_api:
+                    primero_por_api[clave] = (fila, valor)
+                else:
+                    fila_ref, valor_ref = primero_por_api[clave]
+                    if normalizar(valor) != normalizar(valor_ref):
+                        errores.append((fila, f"El valor de '{nombre}' ('{valor}') no coincide con el de la fila "
+                                              f"{fila_ref} ('{valor_ref}') para la API '{api}'. Las columnas finales "
+                                              f"describen a la API y deben ser iguales en todos sus endpoints."))
+    return errores
 
 
 
@@ -169,17 +279,22 @@ def main():
         print(f"[ERROR] No se pudo leer el archivo Excel: {e}")
         sys.exit(1)
 
-    # --- Validación de cabecera (orden y equivalencia normalizada de las 7 primeras columnas)
-    actual_columns = [str(col) for col in df.columns]
-    expected_len = len(EXPECTED_COLUMNS)
-    expected_normalized = [normalizar(col) for col in EXPECTED_COLUMNS]
-    actual_normalized = [normalizar(col) for col in actual_columns[:expected_len]]
+    try:
+        columnas_adicionales = cargar_columnas_adicionales()
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f"[ERROR] No se pudo cargar la configuración de columnas adicionales: {e}")
+        sys.exit(1)
+    all_columns = list(EXPECTED_COLUMNS) + [c['nombre'] for c in columnas_adicionales]
 
-    if actual_normalized != expected_normalized:
+    # --- Validación de cabecera (orden y equivalencia normalizada de las columnas base + adicionales)
+    actual_columns = [str(col) for col in df.columns]
+    expected_len = len(all_columns)
+
+    if not cabecera_valida(actual_columns, all_columns):
         error_msg = (
             "❌ El archivo Excel no tiene la cabecera esperada o el orden de las columnas es incorrecto.\n\n"
             f"- Se esperaban las primeras {expected_len} columnas con los siguientes nombres y orden:\n"
-            f" {', '.join(EXPECTED_COLUMNS)}\n"
+            f" {', '.join(all_columns)}\n"
             f"- Se encontraron las primeras {expected_len} columnas con los nombres:\n"
             f" {', '.join(actual_columns[:expected_len])}\n\n"
             "\n\n⚠️ Debido a estos errores, el Pull Request será cerrado automáticamente."
@@ -190,9 +305,9 @@ def main():
         print("[ERROR] Cabecera del archivo Excel inválida o columnas fuera de orden.")
         sys.exit(1)
 
-    # --- NUEVO: Estandarizar los nombres de las primeras 7 columnas a los esperados ---
-    # Garantizamos que el resto del código pueda acceder por las claves exactas en EXPECTED_COLUMNS
-    df.columns = list(EXPECTED_COLUMNS) + list(actual_columns[expected_len:])
+    # --- Estandarizar los nombres de las columnas base y adicionales a los esperados ---
+    # Garantizamos que el resto del código pueda acceder por las claves exactas
+    df.columns = all_columns + list(actual_columns[expected_len:])
     print(f"[LOG] Columnas estandarizadas (primeras {expected_len}): {list(df.columns)[:expected_len]}")
 
     errors = []
@@ -252,6 +367,12 @@ def main():
         for err in fila_errores:
             print(f"[ERROR] Fila {row_num}: {err}")  # Log detallado por error de validación
             errors.append((row_num, err))
+
+    # --- Columnas adicionales (obligatoriedad por Tipo, catálogo y consistencia por API)
+    for row_num, err in validar_columnas_adicionales(df, columnas_adicionales):
+        print(f"[ERROR] Fila {row_num}: {err}")
+        errors.append((row_num, err))
+    errors.sort(key=lambda e: e[0])  # estable: conserva el orden de los errores de cada fila
 
     if errors:
         comment = f"### ❌ Errores encontrados en la validación del archivo Excel:\n\n"

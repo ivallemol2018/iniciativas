@@ -1,0 +1,35 @@
+# Columnas adicionales del Excel de iniciativas, despues de 'Descripcion del Endpoint'
+# (ver docs/plan_columnas_alineamiento_implementacion_excel.md).
+#
+# - nombre:           cabecera esperada (se compara sin mayusculas ni tildes). El orden de la
+#                     lista es el orden de las columnas 8, 9, 10, ... del Excel.
+# - obligatoria_para: tipos de API (columna 'Tipo') en los que la celda no puede ir vacia.
+# - valores:          catalogo permitido (sin mayusculas ni tildes); vacio = texto libre.
+# - valores_desde:    alternativa a 'valores': archivo YAML (en esta carpeta) con el catalogo.
+#                     'clave' indica la lista dentro del archivo (por defecto, la unica que tenga).
+# - validar_si:       el catalogo solo se aplica si las columnas indicadas tienen esos valores.
+#
+# Las celdas con valor se validan contra el catalogo en cualquier tipo de API. Todas las filas
+# de una misma API deben tener el mismo valor en estas columnas.
+columnas-adicionales:
+- nombre: Estandar
+  obligatoria_para: [BS]
+  valores: [BIAN]                 # COMPLETAR con el catalogo oficial
+- nombre: Clasificacion
+  obligatoria_para: [BS]
+  valores: [Estandar]             # COMPLETAR con el catalogo oficial
+- nombre: Implementacion
+  obligatoria_para: [BS]
+  valores: [Federada]             # COMPLETAR con el catalogo oficial
+- nombre: Capacidad Base
+  obligatoria_para: [BS]
+  # valores: []                     # texto libre (opcion A)
+  # Opcion B: validar contra el listado de Service Domains solo en APIs BIAN.
+  # Activarla cuando scripts/service_domains.yaml tenga el listado oficial:
+  valores_desde: service_domains.yaml
+  # clave: service-domains
+  validar_si:
+    Estandar: BIAN
+- nombre: Producto
+  obligatoria_para: [BS]
+  valores: []                     # texto libre
